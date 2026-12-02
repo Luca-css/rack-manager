@@ -1,25 +1,21 @@
 <?php
 /**
- * db.php — Conexão PDO MySQL para Rack Manager
- * Rack Manager DCIM — TrustIT
+ * db.php — Conexão PDO MySQL para o Rack Manager.
+ *
+ * As credenciais vêm exclusivamente de variáveis de ambiente
+ * (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS, DB_CHARSET) ou de um
+ * arquivo `.env` local não versionado. Veja `.env.example`.
  */
 
-define('DB_HOST', 'localhost');
-define('DB_NAME', 'rack_manager');
-define('DB_USER', 'root');
-define('DB_PASS', '');
-define('DB_CHARSET', 'utf8mb4');
+require_once __DIR__ . '/bootstrap.php';
+
+use LucaCss\RackManager\DbConfig;
 
 function getDB(): PDO {
     static $pdo = null;
 
     if ($pdo === null) {
-        $dsn = sprintf(
-            'mysql:host=%s;dbname=%s;charset=%s',
-            DB_HOST,
-            DB_NAME,
-            DB_CHARSET
-        );
+        $config = DbConfig::fromEnvironment();
 
         $options = [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
@@ -27,18 +23,21 @@ function getDB(): PDO {
             PDO::ATTR_EMULATE_PREPARES   => false,
         ];
 
-        try {
-            $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
-        } catch (PDOException $e) {
-            http_response_code(500);
-            die(json_encode([
-                'error'   => true,
-                'message' => 'Falha na conexão com banco de dados: ' . $e->getMessage()
-            ]));
-        }
+        // Exceções de conexão são propagadas para quem chamou; cada página
+        // registra o detalhe no log e exibe uma mensagem genérica ao usuário.
+        $pdo = new PDO($config->dsn(), $config->user, $config->pass, $options);
     }
 
     return $pdo;
+}
+
+/**
+ * Registra o erro no log do servidor e devolve uma mensagem genérica,
+ * evitando expor detalhes internos (host, usuário, SQL) ao cliente.
+ */
+function dbErrorMessage(Throwable $e, string $context = 'Erro ao consultar o banco de dados'): string {
+    error_log(sprintf('[rack-manager] %s: %s', $context, $e->getMessage()));
+    return $context . '. Verifique a configuração e os logs do servidor.';
 }
 
 /**

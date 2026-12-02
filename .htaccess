@@ -1,0 +1,10 @@
+# Apache 2.4: bloqueia acesso web a arquivos sensíveis e diretórios internos.
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+<FilesMatch "^(composer\.(json|lock)|phpunit\.xml\.dist|schema\.sql|bootstrap\.php|db\.php)$">
+    Require all denied
+</FilesMatch>
+
+RedirectMatch 404 ^/?(.*/)?(src|tests|vendor)(/|$)

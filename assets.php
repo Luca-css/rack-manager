@@ -4,6 +4,9 @@
  */
 require_once __DIR__ . '/db.php';
 
+use LucaCss\RackManager\Html;
+use LucaCss\RackManager\Validator;
+
 $error     = null;
 $ativos    = [];
 $racks     = [];
@@ -34,21 +37,11 @@ try {
         $edit_ativo = dbQueryOne("SELECT * FROM ativos WHERE id = ?", [$edit_id]);
     }
 } catch (PDOException $e) {
-    $error = 'Erro ao consultar banco de dados: ' . htmlspecialchars($e->getMessage());
+    $error = dbErrorMessage($e, 'Erro ao consultar banco de dados');
 }
 
-function badgeTipo(string $tipo): string {
-    $map = ['servidor'=>'servidor','switch'=>'switch','pdu'=>'pdu','patch_panel'=>'patch-panel',
-            'firewall'=>'firewall','storage'=>'storage','kvm'=>'kvm','outro'=>'outro'];
-    $cls = $map[$tipo] ?? 'outro';
-    return "<span class=\"badge badge-{$cls}\">" . htmlspecialchars(str_replace('_',' ',$tipo)) . "</span>";
-}
-function badgeStatus(string $s): string {
-    return "<span class=\"badge badge-{$s}\">" . htmlspecialchars($s) . "</span>";
-}
-
-$tipos  = ['servidor','switch','pdu','patch_panel','firewall','storage','kvm','outro'];
-$status = ['ativo','manutencao','descomissionado','reservado'];
+$tipos  = Validator::TIPOS;
+$status = Validator::STATUS;
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -82,7 +75,7 @@ $status = ['ativo','manutencao','descomissionado','reservado'];
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
       Ativos
       <?php if ($rack_filter > 0): ?>
-      <span style="font-size:.85rem;color:var(--text-muted);font-weight:400;">— <?= htmlspecialchars(array_column($racks,'nome','id')[$rack_filter] ?? "Rack #{$rack_filter}") ?></span>
+      <span style="font-size:.85rem;color:var(--text-muted);font-weight:400;">— <?= Html::e(array_column($racks,'nome','id')[$rack_filter] ?? "Rack #{$rack_filter}") ?></span>
       <?php endif; ?>
     </h1>
     <button class="btn btn-primary" onclick="openModal()">
@@ -92,7 +85,7 @@ $status = ['ativo','manutencao','descomissionado','reservado'];
   </div>
 
   <?php if ($error): ?>
-  <div style="background:rgba(248,81,73,.15);border:1px solid var(--danger);border-radius:var(--radius);padding:1rem;color:#ff7b72;margin-bottom:1rem;"><?= $error ?></div>
+  <div style="background:rgba(248,81,73,.15);border:1px solid var(--danger);border-radius:var(--radius);padding:1rem;color:#ff7b72;margin-bottom:1rem;"><?= Html::e($error) ?></div>
   <?php endif; ?>
 
   <!-- Filtros -->
@@ -101,7 +94,7 @@ $status = ['ativo','manutencao','descomissionado','reservado'];
     <select class="form-control" id="filterRack" onchange="filterTable()" style="width:auto;">
       <option value="">Todos os racks</option>
       <?php foreach ($racks as $r): ?>
-      <option value="<?= $r['id'] ?>" <?= $rack_filter == $r['id'] ? 'selected' : '' ?>><?= htmlspecialchars($r['nome']) ?></option>
+      <option value="<?= (int)$r['id'] ?>" <?= $rack_filter == $r['id'] ? 'selected' : '' ?>><?= Html::e($r['nome']) ?></option>
       <?php endforeach; ?>
     </select>
     <select class="form-control" id="filterTipo" onchange="filterTable()" style="width:auto;">
@@ -140,28 +133,28 @@ $status = ['ativo','manutencao','descomissionado','reservado'];
         <tr><td colspan="9" class="text-center" style="padding:2rem;color:var(--text-muted);">Nenhum ativo encontrado.</td></tr>
         <?php else: foreach ($ativos as $a): ?>
         <tr class="asset-row"
-            id="row-<?= $a['id'] ?>"
-            data-hostname="<?= strtolower(htmlspecialchars($a['hostname'])) ?>"
-            data-ip="<?= htmlspecialchars($a['ip_gerencia']) ?>"
-            data-modelo="<?= strtolower(htmlspecialchars($a['modelo'])) ?>"
-            data-rack="<?= $a['rack_id'] ?>"
-            data-tipo="<?= $a['tipo'] ?>"
-            data-status="<?= $a['status'] ?>"
+            id="row-<?= (int)$a['id'] ?>"
+            data-hostname="<?= Html::e(mb_strtolower($a['hostname'])) ?>"
+            data-ip="<?= Html::e($a['ip_gerencia']) ?>"
+            data-modelo="<?= Html::e(mb_strtolower($a['modelo'])) ?>"
+            data-rack="<?= (int)$a['rack_id'] ?>"
+            data-tipo="<?= Html::e($a['tipo']) ?>"
+            data-status="<?= Html::e($a['status']) ?>"
             style="<?= $highlight == $a['id'] ? 'background:rgba(0,212,255,0.07);' : '' ?>">
-          <td><strong><?= htmlspecialchars($a['hostname']) ?></strong></td>
-          <td><?= badgeTipo($a['tipo']) ?></td>
-          <td><a href="rack-view.php?id=<?= $a['rack_id'] ?>"><?= htmlspecialchars($a['rack_nome']) ?></a></td>
-          <td class="col-mono" style="color:var(--text-muted);"><?= $a['posicao_u'] ?>U</td>
-          <td style="font-size:0.83rem;"><?= htmlspecialchars($a['fabricante'] . ' ' . $a['modelo']) ?></td>
-          <td class="col-mono" style="font-size:0.8rem;color:var(--text-muted);"><?= htmlspecialchars($a['numero_serie'] ?: '—') ?></td>
-          <td class="col-mono" style="font-size:0.82rem;"><?= htmlspecialchars($a['ip_gerencia'] ?: '—') ?></td>
-          <td><?= badgeStatus($a['status']) ?></td>
+          <td><strong><?= Html::e($a['hostname']) ?></strong></td>
+          <td><?= Html::badgeTipo($a['tipo']) ?></td>
+          <td><a href="rack-view.php?id=<?= (int)$a['rack_id'] ?>"><?= Html::e($a['rack_nome']) ?></a></td>
+          <td class="col-mono" style="color:var(--text-muted);"><?= (int)$a['posicao_u'] ?>U</td>
+          <td style="font-size:0.83rem;"><?= Html::e($a['fabricante'] . ' ' . $a['modelo']) ?></td>
+          <td class="col-mono" style="font-size:0.8rem;color:var(--text-muted);"><?= Html::e($a['numero_serie'] ?: '—') ?></td>
+          <td class="col-mono" style="font-size:0.82rem;"><?= Html::e($a['ip_gerencia'] ?: '—') ?></td>
+          <td><?= Html::badgeStatus($a['status']) ?></td>
           <td>
             <div class="flex gap-1">
-              <button class="btn btn-secondary btn-sm btn-icon" onclick='openModal(<?= htmlspecialchars(json_encode($a)) ?>)' title="Editar">
+              <button class="btn btn-secondary btn-sm btn-icon" onclick="openModal(<?= Html::jsAttr($a) ?>)" title="Editar">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
               </button>
-              <button class="btn btn-danger btn-sm btn-icon" onclick="deleteAsset(<?= $a['id'] ?>, '<?= htmlspecialchars($a['hostname']) ?>')" title="Excluir">
+              <button class="btn btn-danger btn-sm btn-icon" onclick="deleteAsset(<?= (int)$a['id'] ?>, <?= Html::jsAttr($a['hostname']) ?>)" title="Excluir">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
               </button>
             </div>
@@ -194,7 +187,7 @@ $status = ['ativo','manutencao','descomissionado','reservado'];
             <label>Tipo *</label>
             <select class="form-control" id="fTipo" name="tipo" required>
               <?php foreach ($tipos as $t): ?>
-              <option value="<?= $t ?>"><?= ucfirst(str_replace('_',' ',$t)) ?></option>
+              <option value="<?= Html::e($t) ?>"><?= Html::e(ucfirst(Html::label($t))) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -202,7 +195,7 @@ $status = ['ativo','manutencao','descomissionado','reservado'];
             <label>Rack *</label>
             <select class="form-control" id="fRack" name="rack_id" required>
               <?php foreach ($racks as $r): ?>
-              <option value="<?= $r['id'] ?>"><?= htmlspecialchars($r['nome']) ?></option>
+              <option value="<?= (int)$r['id'] ?>"><?= Html::e($r['nome']) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -372,7 +365,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal()
 document.addEventListener('DOMContentLoaded', () => {
   updateCount();
   <?php if ($edit_ativo): ?>
-  openModal(<?= json_encode($edit_ativo, JSON_HEX_QUOT | JSON_HEX_TAG) ?>);
+  openModal(<?= Html::jsonForScript($edit_ativo) ?>);
   <?php endif; ?>
 });
 </script>

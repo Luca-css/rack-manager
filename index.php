@@ -4,9 +4,13 @@
  */
 require_once __DIR__ . '/db.php';
 
+use LucaCss\RackManager\Html;
+use LucaCss\RackManager\RackLayout;
+
 $error = null;
 $stats = [];
 $ultimos_ativos = [];
+$racks = [];
 
 try {
     $stats = dbQueryOne("
@@ -20,12 +24,10 @@ try {
             (SELECT COALESCE(SUM(capacidade_u),0) FROM racks) AS slots_totais
     ");
     $stats['slots_livres'] = (int)$stats['slots_totais'] - (int)$stats['slots_ocupados'];
-    $stats['ocupacao_pct'] = $stats['slots_totais'] > 0
-        ? round($stats['slots_ocupados'] / $stats['slots_totais'] * 100, 1)
-        : 0;
+    $stats['ocupacao_pct'] = RackLayout::occupancyPercent((int)$stats['slots_ocupados'], (int)$stats['slots_totais']);
 
     $ultimos_ativos = dbQuery("
-        SELECT a.id, a.hostname, a.tipo, a.status, a.ip_gerencia, a.criado_em, r.nome AS rack_nome
+        SELECT a.id, a.rack_id, a.hostname, a.tipo, a.status, a.ip_gerencia, a.criado_em, r.nome AS rack_nome
         FROM ativos a JOIN racks r ON r.id = a.rack_id
         ORDER BY a.criado_em DESC LIMIT 8
     ");
@@ -40,18 +42,7 @@ try {
         GROUP BY r.id ORDER BY r.nome
     ");
 } catch (PDOException $e) {
-    $error = 'Erro ao conectar ao banco de dados: ' . htmlspecialchars($e->getMessage());
-}
-
-function badgeTipo(string $tipo): string {
-    $map = ['servidor'=>'servidor','switch'=>'switch','pdu'=>'pdu','patch_panel'=>'patch-panel',
-            'firewall'=>'firewall','storage'=>'storage','kvm'=>'kvm','outro'=>'outro'];
-    $cls = $map[$tipo] ?? 'outro';
-    return "<span class=\"badge badge-{$cls}\">" . htmlspecialchars(str_replace('_',' ',$tipo)) . "</span>";
-}
-
-function badgeStatus(string $s): string {
-    return "<span class=\"badge badge-{$s}\">" . htmlspecialchars(str_replace('_',' ',$s)) . "</span>";
+    $error = dbErrorMessage($e, 'Erro ao conectar ao banco de dados');
 }
 ?>
 <!DOCTYPE html>
@@ -83,7 +74,7 @@ function badgeStatus(string $s): string {
 
   <?php if ($error): ?>
   <div style="background:rgba(248,81,73,.15);border:1px solid var(--danger);border-radius:var(--radius);padding:1rem 1.25rem;color:#ff7b72;margin-bottom:1.5rem;">
-    <strong>Erro:</strong> <?= $error ?>
+    <strong>Erro:</strong> <?= Html::e($error) ?>
   </div>
   <?php endif; ?>
 
@@ -137,12 +128,12 @@ function badgeStatus(string $s): string {
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1rem;margin-bottom:1.75rem;">
     <?php foreach ($racks as $r):
       $pct = (float)$r['pct'];
-      $fillClass = $pct >= 85 ? 'danger' : ($pct >= 65 ? 'warning' : '');
+      $fillClass = RackLayout::fillClass($pct);
     ?>
     <div class="card" style="padding:1rem;">
       <div class="flex items-center justify-between mb-1">
-        <a href="rack-view.php?id=<?= $r['id'] ?>" style="font-weight:700;color:var(--accent);"><?= htmlspecialchars($r['nome']) ?></a>
-        <span style="font-size:0.8rem;color:var(--text-muted)"><?= htmlspecialchars($r['sala']) ?></span>
+        <a href="rack-view.php?id=<?= (int)$r['id'] ?>" style="font-weight:700;color:var(--accent);"><?= Html::e($r['nome']) ?></a>
+        <span style="font-size:0.8rem;color:var(--text-muted)"><?= Html::e($r['sala']) ?></span>
       </div>
       <div class="progress-bar-wrap mt-1">
         <div class="progress-bar-fill <?= $fillClass ?>" style="width:<?= min($pct,100) ?>%"></div>
@@ -174,11 +165,11 @@ function badgeStatus(string $s): string {
       <tbody>
         <?php foreach ($ultimos_ativos as $a): ?>
         <tr>
-          <td><a href="assets.php?highlight=<?= $a['id'] ?>"><?= htmlspecialchars($a['hostname']) ?></a></td>
-          <td><?= badgeTipo($a['tipo']) ?></td>
-          <td><a href="rack-view.php?id=<?= urlencode($a['rack_nome']) ?>"><?= htmlspecialchars($a['rack_nome']) ?></a></td>
-          <td class="col-mono"><?= htmlspecialchars($a['ip_gerencia'] ?: '—') ?></td>
-          <td><?= badgeStatus($a['status']) ?></td>
+          <td><a href="assets.php?highlight=<?= (int)$a['id'] ?>"><?= Html::e($a['hostname']) ?></a></td>
+          <td><?= Html::badgeTipo($a['tipo']) ?></td>
+          <td><a href="rack-view.php?id=<?= (int)$a['rack_id'] ?>"><?= Html::e($a['rack_nome']) ?></a></td>
+          <td class="col-mono"><?= Html::e($a['ip_gerencia'] ?: '—') ?></td>
+          <td><?= Html::badgeStatus($a['status']) ?></td>
           <td style="color:var(--text-muted);font-size:0.82rem;"><?= date('d/m/Y H:i', strtotime($a['criado_em'])) ?></td>
         </tr>
         <?php endforeach; ?>

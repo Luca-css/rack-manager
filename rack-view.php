@@ -4,6 +4,9 @@
  */
 require_once __DIR__ . '/db.php';
 
+use LucaCss\RackManager\Html;
+use LucaCss\RackManager\RackLayout;
+
 $rack_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $error   = null;
 $rack    = null;
@@ -25,43 +28,11 @@ try {
         );
     }
 } catch (PDOException $e) {
-    $error = 'Erro de banco de dados: ' . htmlspecialchars($e->getMessage());
+    $error = dbErrorMessage($e, 'Erro de banco de dados');
 }
 
-/**
- * Constrói mapa de slots: array[U] => ativo|null
- * Equipamentos maiores que 1U preenchem múltiplos slots.
- */
-function buildSlotMap(array $ativos, int $capacidade): array {
-    $slots = [];
-    for ($u = 1; $u <= $capacidade; $u++) {
-        $slots[$u] = null;
-    }
-    foreach ($ativos as $a) {
-        $start  = (int)$a['posicao_u'];
-        $height = (int)$a['altura_u'];
-        for ($u = $start; $u < $start + $height && $u <= $capacidade; $u++) {
-            if ($slots[$u] === null) {
-                $slots[$u] = ['ativo' => $a, 'is_top' => ($u === $start), 'height' => $height];
-            }
-        }
-    }
-    return $slots;
-}
-
-function badgeTipo(string $tipo): string {
-    $map = ['servidor'=>'servidor','switch'=>'switch','pdu'=>'pdu','patch_panel'=>'patch-panel',
-            'firewall'=>'firewall','storage'=>'storage','kvm'=>'kvm','outro'=>'outro'];
-    $cls = $map[$tipo] ?? 'outro';
-    return "<span class=\"badge badge-{$cls}\">" . htmlspecialchars(str_replace('_',' ',$tipo)) . "</span>";
-}
-function badgeStatus(string $s): string {
-    return "<span class=\"badge badge-{$s}\">" . htmlspecialchars($s) . "</span>";
-}
-
-$slots    = $rack ? buildSlotMap($ativos, (int)$rack['capacidade_u']) : [];
-$ocupados = array_filter($ativos, fn($a) => $a['status'] !== 'descomissionado');
-$slots_ocupados = array_sum(array_column($ocupados, 'altura_u'));
+$slots    = $rack ? RackLayout::buildSlotMap($ativos, (int)$rack['capacidade_u']) : [];
+$slots_ocupados = RackLayout::usedUnits($ativos);
 $slots_livres   = ($rack ? (int)$rack['capacidade_u'] : 0) - $slots_ocupados;
 ?>
 <!DOCTYPE html>
@@ -69,7 +40,7 @@ $slots_livres   = ($rack ? (int)$rack['capacidade_u'] : 0) - $slots_ocupados;
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><?= $rack ? htmlspecialchars($rack['nome']) : 'Rack View' ?> — Rack Manager</title>
+  <title><?= $rack ? Html::e($rack['nome']) : 'Rack View' ?> — Rack Manager</title>
   <link rel="stylesheet" href="style.css">
   <style>
     .rack-view-grid {
@@ -157,16 +128,16 @@ $slots_livres   = ($rack ? (int)$rack['capacidade_u'] : 0) - $slots_ocupados;
 <div class="container">
 
   <?php if ($error): ?>
-  <div style="background:rgba(248,81,73,.15);border:1px solid var(--danger);border-radius:var(--radius);padding:1rem;color:#ff7b72;"><?= $error ?></div>
+  <div style="background:rgba(248,81,73,.15);border:1px solid var(--danger);border-radius:var(--radius);padding:1rem;color:#ff7b72;"><?= Html::e($error) ?></div>
   <?php elseif ($rack): ?>
 
   <div class="page-header">
     <div>
       <h1>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/></svg>
-        <?= htmlspecialchars($rack['nome']) ?>
+        <?= Html::e($rack['nome']) ?>
       </h1>
-      <span style="color:var(--text-muted);font-size:0.85rem;"><?= htmlspecialchars($rack['localizacao']) ?></span>
+      <span style="color:var(--text-muted);font-size:0.85rem;"><?= Html::e($rack['localizacao']) ?></span>
     </div>
     <div class="flex gap-1 items-center">
       <a href="racks.php" class="btn btn-secondary btn-sm">← Voltar</a>
@@ -200,8 +171,8 @@ $slots_livres   = ($rack ? (int)$rack['capacidade_u'] : 0) - $slots_ocupados;
     <div class="rack-diagram">
       <div class="card" style="padding:0;overflow:hidden;">
         <div style="background:var(--bg-secondary);padding:0.75rem 1rem;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
-          <span style="font-weight:700;color:var(--accent);font-family:var(--font-mono);"><?= htmlspecialchars($rack['nome']) ?></span>
-          <span style="font-size:0.78rem;color:var(--text-muted)"><?= (int)$rack['capacidade_u'] ?>U · <?= htmlspecialchars($rack['sala']) ?></span>
+          <span style="font-weight:700;color:var(--accent);font-family:var(--font-mono);"><?= Html::e($rack['nome']) ?></span>
+          <span style="font-size:0.78rem;color:var(--text-muted)"><?= (int)$rack['capacidade_u'] ?>U · <?= Html::e($rack['sala']) ?></span>
         </div>
 
         <div id="rackDiagram">
@@ -213,14 +184,14 @@ $slots_livres   = ($rack ? (int)$rack['capacidade_u'] : 0) - $slots_ocupados;
           <div class="slot-row" id="slot-<?= $u ?>"
                style="<?= $slot && $slot['height'] > 1 ? 'grid-row: span ' . $slot['height'] . ';' : '' ?>">
             <div class="slot-u-label"><?= $uLabel ?></div>
-            <?php if ($slot): $a = $slot['ativo']; $cls = str_replace('-','_',$a['tipo']); ?>
-            <div class="slot-equipment <?= htmlspecialchars($a['tipo']) ?>"
+            <?php if ($slot): $a = $slot['ativo']; ?>
+            <div class="slot-equipment <?= Html::e($a['tipo']) ?>"
                  style="min-height:<?= $slot['height'] * 22 ?>px"
-                 onclick="selectAtivo(<?= htmlspecialchars(json_encode($a)) ?>)"
-                 title="<?= htmlspecialchars($a['hostname']) ?> — U<?= $a['posicao_u'] ?>+<?= $a['altura_u'] ?>">
-              <span class="slot-hostname"><?= htmlspecialchars($a['hostname']) ?></span>
+                 onclick="selectAtivo(<?= Html::jsAttr($a) ?>)"
+                 title="<?= Html::e($a['hostname']) ?> — U<?= (int)$a['posicao_u'] ?>+<?= (int)$a['altura_u'] ?>">
+              <span class="slot-hostname"><?= Html::e($a['hostname']) ?></span>
               <?php if ($a['ip_gerencia']): ?>
-              <span class="slot-ip"><?= htmlspecialchars($a['ip_gerencia']) ?></span>
+              <span class="slot-ip"><?= Html::e($a['ip_gerencia']) ?></span>
               <?php endif; ?>
             </div>
             <?php else: ?>
@@ -252,13 +223,13 @@ $slots_livres   = ($rack ? (int)$rack['capacidade_u'] : 0) - $slots_ocupados;
       <div class="detail-card">
         <h3 style="margin-bottom:.75rem;color:var(--accent);">Informações do Rack</h3>
         <table class="detail-table">
-          <tr><td>Nome</td><td><?= htmlspecialchars($rack['nome']) ?></td></tr>
-          <tr><td>Localização</td><td><?= htmlspecialchars($rack['localizacao']) ?></td></tr>
-          <tr><td>Sala</td><td><?= htmlspecialchars($rack['sala']) ?></td></tr>
-          <tr><td>Fila / Posição</td><td><?= htmlspecialchars($rack['fila']) ?> / <?= htmlspecialchars($rack['posicao']) ?></td></tr>
+          <tr><td>Nome</td><td><?= Html::e($rack['nome']) ?></td></tr>
+          <tr><td>Localização</td><td><?= Html::e($rack['localizacao']) ?></td></tr>
+          <tr><td>Sala</td><td><?= Html::e($rack['sala']) ?></td></tr>
+          <tr><td>Fila / Posição</td><td><?= Html::e($rack['fila']) ?> / <?= Html::e($rack['posicao']) ?></td></tr>
           <tr><td>Capacidade</td><td><?= (int)$rack['capacidade_u'] ?>U</td></tr>
           <?php if ($rack['descricao']): ?>
-          <tr><td>Descrição</td><td><?= htmlspecialchars($rack['descricao']) ?></td></tr>
+          <tr><td>Descrição</td><td><?= Html::e($rack['descricao']) ?></td></tr>
           <?php endif; ?>
         </table>
       </div>
@@ -288,12 +259,12 @@ $slots_livres   = ($rack ? (int)$rack['capacidade_u'] : 0) - $slots_ocupados;
           </thead>
           <tbody>
             <?php foreach ($ativos as $a): ?>
-            <tr style="cursor:pointer;" onclick="selectAtivo(<?= htmlspecialchars(json_encode($a)) ?>)">
-              <td class="col-mono" style="color:var(--text-muted);"><?= $a['posicao_u'] ?>–<?= (int)$a['posicao_u']+(int)$a['altura_u']-1 ?></td>
-              <td><?= htmlspecialchars($a['hostname']) ?></td>
-              <td><?= badgeTipo($a['tipo']) ?></td>
-              <td class="col-mono" style="font-size:0.8rem;"><?= htmlspecialchars($a['ip_gerencia'] ?: '—') ?></td>
-              <td><?= badgeStatus($a['status']) ?></td>
+            <tr style="cursor:pointer;" onclick="selectAtivo(<?= Html::jsAttr($a) ?>)">
+              <td class="col-mono" style="color:var(--text-muted);"><?= (int)$a['posicao_u'] ?>–<?= (int)$a['posicao_u']+(int)$a['altura_u']-1 ?></td>
+              <td><?= Html::e($a['hostname']) ?></td>
+              <td><?= Html::badgeTipo($a['tipo']) ?></td>
+              <td class="col-mono" style="font-size:0.8rem;"><?= Html::e($a['ip_gerencia'] ?: '—') ?></td>
+              <td><?= Html::badgeStatus($a['status']) ?></td>
             </tr>
             <?php endforeach; ?>
           </tbody>
@@ -315,7 +286,7 @@ function selectAtivo(a) {
   document.getElementById('ativoDetailTitle').textContent = a.hostname;
 
   const fields = [
-    ['Tipo',        a.tipo.replace('_',' ')],
+    ['Tipo',        String(a.tipo).replace('_',' ')],
     ['Fabricante',  a.fabricante || '—'],
     ['Modelo',      a.modelo || '—'],
     ['Nº Série',    a.numero_serie || '—'],
@@ -325,15 +296,28 @@ function selectAtivo(a) {
     ['Observações', a.observacoes || '—'],
   ];
 
+  // Monta o DOM com textContent: os campos vêm do banco e não podem ser
+  // interpretados como HTML (evita XSS armazenado).
   const tbody = document.getElementById('ativoDetailTable');
-  tbody.innerHTML = fields.map(([l,v]) =>
-    `<tr><td>${l}</td><td>${v}</td></tr>`
-  ).join('');
+  tbody.replaceChildren(...fields.map(([l, v]) => {
+    const tr = document.createElement('tr');
+    const tdL = document.createElement('td');
+    const tdV = document.createElement('td');
+    tdL.textContent = l;
+    tdV.textContent = String(v);
+    tr.append(tdL, tdV);
+    return tr;
+  }));
 
-  document.getElementById('ativoDetailActions').innerHTML = `
-    <a href="assets.php?edit=${a.id}" class="btn btn-secondary btn-sm">✏️ Editar</a>
-    <a href="assets.php?rack_id=<?= $rack_id ?>" class="btn btn-primary btn-sm">Ver todos os ativos</a>
-  `;
+  const editLink = document.createElement('a');
+  editLink.href = 'assets.php?edit=' + encodeURIComponent(a.id);
+  editLink.className = 'btn btn-secondary btn-sm';
+  editLink.textContent = '✏️ Editar';
+  const allLink = document.createElement('a');
+  allLink.href = 'assets.php?rack_id=<?= (int)$rack_id ?>';
+  allLink.className = 'btn btn-primary btn-sm';
+  allLink.textContent = 'Ver todos os ativos';
+  document.getElementById('ativoDetailActions').replaceChildren(editLink, allLink);
 
   // Scroll suave para o slot no diagrama
   const slotEl = document.getElementById('slot-' + a.posicao_u);

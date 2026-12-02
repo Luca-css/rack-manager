@@ -4,6 +4,9 @@
  */
 require_once __DIR__ . '/db.php';
 
+use LucaCss\RackManager\Html;
+use LucaCss\RackManager\RackLayout;
+
 $error = null;
 $racks = [];
 
@@ -19,7 +22,7 @@ try {
         ORDER BY r.sala, r.fila, r.posicao, r.nome
     ");
 } catch (PDOException $e) {
-    $error = 'Erro ao consultar racks: ' . htmlspecialchars($e->getMessage());
+    $error = dbErrorMessage($e, 'Erro ao consultar racks');
 }
 ?>
 <!DOCTYPE html>
@@ -68,7 +71,7 @@ try {
   </div>
 
   <?php if ($error): ?>
-  <div style="background:rgba(248,81,73,.15);border:1px solid var(--danger);border-radius:var(--radius);padding:1rem;color:#ff7b72;margin-bottom:1.5rem;"><?= $error ?></div>
+  <div style="background:rgba(248,81,73,.15);border:1px solid var(--danger);border-radius:var(--radius);padding:1rem;color:#ff7b72;margin-bottom:1.5rem;"><?= Html::e($error) ?></div>
   <?php endif; ?>
 
   <?php if (empty($racks)): ?>
@@ -87,7 +90,7 @@ try {
         $salas = array_unique(array_column($racks, 'sala'));
         foreach ($salas as $sala):
       ?>
-      <option value="<?= htmlspecialchars($sala) ?>"><?= htmlspecialchars($sala) ?></option>
+      <option value="<?= Html::e($sala) ?>"><?= Html::e($sala) ?></option>
       <?php endforeach; ?>
     </select>
   </div>
@@ -95,18 +98,18 @@ try {
   <div class="racks-grid" id="racksGrid">
     <?php foreach ($racks as $rack):
       $pct = (float)$rack['ocupacao_pct'];
-      $fillClass = $pct >= 85 ? 'danger' : ($pct >= 65 ? 'warning' : '');
+      $fillClass = RackLayout::fillClass($pct);
       $slots_livres = (int)$rack['capacidade_u'] - (int)$rack['slots_ocupados'];
     ?>
-    <div class="rack-card" data-nome="<?= strtolower(htmlspecialchars($rack['nome'])) ?>" data-sala="<?= htmlspecialchars($rack['sala']) ?>">
+    <div class="rack-card" data-nome="<?= Html::e(mb_strtolower($rack['nome'])) ?>" data-sala="<?= Html::e($rack['sala']) ?>">
       <div>
         <div class="rack-card-title">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/></svg>
-          <?= htmlspecialchars($rack['nome']) ?>
+          <?= Html::e($rack['nome']) ?>
         </div>
         <div class="rack-card-meta mt-1">
-          <span>📍 <?= htmlspecialchars($rack['localizacao']) ?></span>
-          <span style="margin-top:.25rem;">Sala: <strong style="color:var(--text-bright)"><?= htmlspecialchars($rack['sala']) ?></strong> &nbsp;·&nbsp; Fila: <strong style="color:var(--text-bright)"><?= htmlspecialchars($rack['fila']) ?></strong> &nbsp;·&nbsp; Pos: <strong style="color:var(--text-bright)"><?= htmlspecialchars($rack['posicao']) ?></strong></span>
+          <span>📍 <?= Html::e($rack['localizacao']) ?></span>
+          <span style="margin-top:.25rem;">Sala: <strong style="color:var(--text-bright)"><?= Html::e($rack['sala']) ?></strong> &nbsp;·&nbsp; Fila: <strong style="color:var(--text-bright)"><?= Html::e($rack['fila']) ?></strong> &nbsp;·&nbsp; Pos: <strong style="color:var(--text-bright)"><?= Html::e($rack['posicao']) ?></strong></span>
         </div>
       </div>
 
@@ -127,19 +130,19 @@ try {
       </div>
 
       <?php if ($rack['descricao']): ?>
-      <p style="font-size:0.82rem;color:var(--text-muted);border-top:1px solid var(--border);padding-top:0.6rem;"><?= htmlspecialchars($rack['descricao']) ?></p>
+      <p style="font-size:0.82rem;color:var(--text-muted);border-top:1px solid var(--border);padding-top:0.6rem;"><?= Html::e($rack['descricao']) ?></p>
       <?php endif; ?>
 
       <div class="rack-card-actions">
-        <a href="rack-view.php?id=<?= $rack['id'] ?>" class="btn btn-primary btn-sm" style="flex:1;justify-content:center;">
+        <a href="rack-view.php?id=<?= (int)$rack['id'] ?>" class="btn btn-primary btn-sm" style="flex:1;justify-content:center;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
           Ver Rack
         </a>
-        <a href="assets.php?rack_id=<?= $rack['id'] ?>" class="btn btn-secondary btn-sm">
+        <a href="assets.php?rack_id=<?= (int)$rack['id'] ?>" class="btn btn-secondary btn-sm">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           Ativos
         </a>
-        <button class="btn btn-secondary btn-sm btn-icon" onclick="editRack(<?= htmlspecialchars(json_encode($rack)) ?>)" title="Editar">
+        <button class="btn btn-secondary btn-sm btn-icon" onclick="editRack(<?= Html::jsAttr($rack) ?>)" title="Editar">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
         </button>
       </div>

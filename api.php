@@ -6,18 +6,37 @@
 
 require_once __DIR__ . '/db.php';
 
-header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+use LucaCss\RackManager\Validator;
 
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+
+// CORS: por padrão a API atende apenas a própria origem (a interface web).
+// Para liberar outra origem explicitamente, defina APP_CORS_ORIGIN.
+$corsOrigin = getenv('APP_CORS_ORIGIN') ?: '';
+if ($corsOrigin !== '') {
+    header('Access-Control-Allow-Origin: ' . $corsOrigin);
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type');
+    header('Vary: Origin');
+}
+
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$action = (string) ($_GET['action'] ?? '');
+
+if ($method === 'OPTIONS') {
     http_response_code(204);
     exit;
 }
 
-$method = $_SERVER['REQUEST_METHOD'];
-$action = $_GET['action'] ?? '';
+// Requisições de escrita precisam ser JSON: isso força o preflight CORS em
+// navegadores e impede CSRF via formulários HTML ou "simple requests".
+if ($method === 'POST') {
+    $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+    if (!str_starts_with($contentType, 'application/json')) {
+        json_error('Content-Type deve ser application/json.', 415);
+    }
+}
 
 try {
     switch ($action) {
@@ -72,26 +91,15 @@ try {
             if ($method !== 'POST') { methodNotAllowed(); }
 
             $data = json_input();
-            validateAsset($data);
+            validateOrFail(Validator::validateAsset($data));
+            $a = Validator::normalizeAsset($data);
 
             dbExecute("
                 INSERT INTO ativos
                     (rack_id, hostname, tipo, fabricante, modelo, numero_serie,
                      posicao_u, altura_u, ip_gerencia, status, observacoes)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)
-            ", [
-                (int) $data['rack_id'],
-                trim($data['hostname']),
-                $data['tipo'],
-                trim($data['fabricante']    ?? ''),
-                trim($data['modelo']        ?? ''),
-                trim($data['numero_serie']  ?? ''),
-                (int) ($data['posicao_u']   ?? 1),
-                (int) ($data['altura_u']    ?? 1),
-                trim($data['ip_gerencia']   ?? ''),
-                $data['status']             ?? 'ativo',
-                trim($data['observacoes']   ?? ''),
-            ]);
+            ", array_values($a));
 
             $id = (int) dbLastInsertId();
             $asset = dbQueryOne("SELECT * FROM ativos WHERE id = ?", [$id]);
@@ -104,13 +112,19 @@ try {
 
             $data = json_input();
 
-            if (empty($data['id']) || !is_numeric($data['id'])) {
+            if (!Validator::isPositiveInt($data['id'] ?? null)) {
                 json_error('Campo "id" é obrigatório.', 400);
             }
 
-            validateAsset($data);
+            validateOrFail(Validator::validateAsset($data));
+            $a = Validator::normalizeAsset($data);
 
-            $rows = dbExecute("
+            // rowCount() do MySQL é 0 quando nada muda; checa a existência antes.
+            if (!dbQueryOne("SELECT id FROM ativos WHERE id = ?", [(int) $data['id']])) {
+                json_error('Ativo não encontrado.', 404);
+            }
+
+            dbExecute("
                 UPDATE ativos
                 SET rack_id      = ?,
                     hostname     = ?,
@@ -124,24 +138,7 @@ try {
                     status       = ?,
                     observacoes  = ?
                 WHERE id = ?
-            ", [
-                (int) $data['rack_id'],
-                trim($data['hostname']),
-                $data['tipo'],
-                trim($data['fabricante']    ?? ''),
-                trim($data['modelo']        ?? ''),
-                trim($data['numero_serie']  ?? ''),
-                (int) ($data['posicao_u']   ?? 1),
-                (int) ($data['altura_u']    ?? 1),
-                trim($data['ip_gerencia']   ?? ''),
-                $data['status']             ?? 'ativo',
-                trim($data['observacoes']   ?? ''),
-                (int) $data['id'],
-            ]);
-
-            if ($rows === 0) {
-                json_error('Ativo não encontrado.', 404);
-            }
+            ", [...array_values($a), (int) $data['id']]);
 
             $asset = dbQueryOne("SELECT * FROM ativos WHERE id = ?", [(int) $data['id']]);
             json_ok($asset, 'Ativo atualizado com sucesso.');
@@ -152,7 +149,7 @@ try {
             if ($method !== 'POST') { methodNotAllowed(); }
 
             $data = json_input();
-            if (empty($data['id'])) { json_error('Campo "id" é obrigatório.', 400); }
+            if (!Validator::isPositiveInt($data['id'] ?? null)) { json_error('Campo "id" é obrigatório.', 400); }
 
             $rows = dbExecute("DELETE FROM ativos WHERE id = ?", [(int) $data['id']]);
             if ($rows === 0) {
@@ -223,13 +220,89 @@ try {
             json_ok($cables);
             break;
 
+        // ---- POST /api.php?action=add_rack -----------------------------
+        case 'add_rack':
+            if ($method !== 'POST') { methodNotAllowed(); }
+
+            $data = json_input();
+            validateOrFail(Validator::validateRack($data));
+            $r = Validator::normalizeRack($data);
+
+            dbExecute("
+                INSERT INTO racks (nome, localizacao, sala, fila, posicao, capacidade_u, descricao)
+                VALUES (?,?,?,?,?,?,?)
+            ", array_values($r));
+
+            $rack = dbQueryOne("SELECT * FROM racks WHERE id = ?", [(int) dbLastInsertId()]);
+            json_ok($rack, 'Rack criado com sucesso.', 201);
+            break;
+
+        // ---- POST /api.php?action=update_rack --------------------------
+        case 'update_rack':
+            if ($method !== 'POST') { methodNotAllowed(); }
+
+            $data = json_input();
+            if (!Validator::isPositiveInt($data['id'] ?? null)) {
+                json_error('Campo "id" é obrigatório.', 400);
+            }
+            validateOrFail(Validator::validateRack($data));
+            $r = Validator::normalizeRack($data);
+
+            if (!dbQueryOne("SELECT id FROM racks WHERE id = ?", [(int) $data['id']])) {
+                json_error('Rack não encontrado.', 404);
+            }
+
+            dbExecute("
+                UPDATE racks
+                SET nome = ?, localizacao = ?, sala = ?, fila = ?, posicao = ?, capacidade_u = ?, descricao = ?
+                WHERE id = ?
+            ", [...array_values($r), (int) $data['id']]);
+
+            $rack = dbQueryOne("SELECT * FROM racks WHERE id = ?", [(int) $data['id']]);
+            json_ok($rack, 'Rack atualizado com sucesso.');
+            break;
+
+        // ---- POST /api.php?action=add_cable ----------------------------
+        case 'add_cable':
+            if ($method !== 'POST') { methodNotAllowed(); }
+
+            $data = json_input();
+            validateOrFail(Validator::validateCable($data));
+            $c = Validator::normalizeCable($data);
+
+            dbExecute("
+                INSERT INTO cabos
+                    (origem_ativo_id, origem_porta, destino_ativo_id, destino_porta, tipo_cabo, comprimento_m, cor)
+                VALUES (?,?,?,?,?,?,?)
+            ", array_values($c));
+
+            $cable = dbQueryOne("SELECT * FROM cabos WHERE id = ?", [(int) dbLastInsertId()]);
+            json_ok($cable, 'Cabo registrado com sucesso.', 201);
+            break;
+
+        // ---- POST /api.php?action=delete_cable -------------------------
+        case 'delete_cable':
+            if ($method !== 'POST') { methodNotAllowed(); }
+
+            $data = json_input();
+            if (!Validator::isPositiveInt($data['id'] ?? null)) { json_error('Campo "id" é obrigatório.', 400); }
+
+            $rows = dbExecute("DELETE FROM cabos WHERE id = ?", [(int) $data['id']]);
+            if ($rows === 0) {
+                json_error('Cabo não encontrado.', 404);
+            }
+
+            json_ok(null, 'Cabo removido com sucesso.');
+            break;
+
         default:
-            json_error('Ação desconhecida: ' . htmlspecialchars($action), 400);
+            json_error('Ação desconhecida.', 400);
     }
 } catch (PDOException $e) {
-    json_error('Erro de banco de dados: ' . $e->getMessage(), 500);
+    json_error(dbErrorMessage($e, 'Erro de banco de dados'), 500);
 } catch (Throwable $e) {
-    json_error('Erro interno: ' . $e->getMessage(), 500);
+    error_log('[rack-manager] Erro interno: ' . $e->getMessage());
+    json_error('Erro interno do servidor.', 500);
 }
 
 // ================================================================
@@ -254,25 +327,18 @@ function methodNotAllowed(): never {
 
 function json_input(): array {
     $raw = file_get_contents('php://input');
-    if (empty($raw)) {
-        return $_POST ?: [];
+    if ($raw === false || trim($raw) === '') {
+        return [];
     }
     $decoded = json_decode($raw, true);
-    if (json_last_error() !== JSON_ERROR_NONE) {
+    if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
         json_error('JSON inválido no corpo da requisição.', 400);
     }
-    return $decoded ?? [];
+    return $decoded;
 }
 
-function validateAsset(array $data): void {
-    if (empty($data['hostname'])) {
-        json_error('Campo "hostname" é obrigatório.', 422);
-    }
-    if (empty($data['rack_id']) || !is_numeric($data['rack_id'])) {
-        json_error('Campo "rack_id" é obrigatório e deve ser numérico.', 422);
-    }
-    $tipos_validos = ['servidor','switch','pdu','patch_panel','firewall','storage','kvm','outro'];
-    if (!empty($data['tipo']) && !in_array($data['tipo'], $tipos_validos, true)) {
-        json_error('Tipo inválido. Valores aceitos: ' . implode(', ', $tipos_validos), 422);
+function validateOrFail(?string $error): void {
+    if ($error !== null) {
+        json_error($error, 422);
     }
 }

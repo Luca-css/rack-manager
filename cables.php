@@ -4,6 +4,9 @@
  */
 require_once __DIR__ . '/db.php';
 
+use LucaCss\RackManager\Html;
+use LucaCss\RackManager\Validator;
+
 $error  = null;
 $cabos  = [];
 $ativos = [];
@@ -27,10 +30,10 @@ try {
         ORDER BY r.nome, a.hostname
     ");
 } catch (PDOException $e) {
-    $error = htmlspecialchars($e->getMessage());
+    $error = dbErrorMessage($e, 'Erro ao consultar cabos');
 }
 
-$tipos_cabo = ['ethernet_cat5e','ethernet_cat6','ethernet_cat6a','fibra_om3','fibra_om4','fibra_os2','dac','power','console','outro'];
+$tipos_cabo = Validator::TIPOS_CABO;
 $cores      = ['azul','verde','amarelo','vermelho','laranja','cinza','preto','branco','roxo'];
 ?>
 <!DOCTYPE html>
@@ -84,7 +87,7 @@ $cores      = ['azul','verde','amarelo','vermelho','laranja','cinza','preto','br
   </div>
 
   <?php if ($error): ?>
-  <div style="background:rgba(248,81,73,.15);border:1px solid var(--danger);border-radius:var(--radius);padding:1rem;color:#ff7b72;margin-bottom:1rem;"><?= $error ?></div>
+  <div style="background:rgba(248,81,73,.15);border:1px solid var(--danger);border-radius:var(--radius);padding:1rem;color:#ff7b72;margin-bottom:1rem;"><?= Html::e($error) ?></div>
   <?php endif; ?>
 
   <div class="filter-bar">
@@ -111,26 +114,26 @@ $cores      = ['azul','verde','amarelo','vermelho','laranja','cinza','preto','br
         <tr><td colspan="8" class="text-center" style="padding:2rem;color:var(--text-muted);">Nenhum cabo registrado.</td></tr>
         <?php else: foreach ($cabos as $c): ?>
         <tr class="cable-row"
-            data-origem="<?= strtolower(htmlspecialchars($c['origem_hostname'])) ?>"
-            data-destino="<?= strtolower(htmlspecialchars($c['destino_hostname'])) ?>">
+            data-origem="<?= Html::e(mb_strtolower($c['origem_hostname'])) ?>"
+            data-destino="<?= Html::e(mb_strtolower($c['destino_hostname'])) ?>">
           <td>
-            <div style="font-weight:600;"><?= htmlspecialchars($c['origem_hostname']) ?></div>
-            <div style="font-size:0.78rem;color:var(--text-muted);"><?= htmlspecialchars($c['rack_origem_nome']) ?></div>
+            <div style="font-weight:600;"><?= Html::e($c['origem_hostname']) ?></div>
+            <div style="font-size:0.78rem;color:var(--text-muted);"><?= Html::e($c['rack_origem_nome']) ?></div>
           </td>
-          <td class="col-mono" style="font-size:0.82rem;"><?= htmlspecialchars($c['origem_porta'] ?: '—') ?></td>
+          <td class="col-mono" style="font-size:0.82rem;"><?= Html::e($c['origem_porta'] ?: '—') ?></td>
           <td>
-            <div style="font-weight:600;"><?= htmlspecialchars($c['destino_hostname']) ?></div>
-            <div style="font-size:0.78rem;color:var(--text-muted);"><?= htmlspecialchars($c['rack_destino_nome']) ?></div>
+            <div style="font-weight:600;"><?= Html::e($c['destino_hostname']) ?></div>
+            <div style="font-size:0.78rem;color:var(--text-muted);"><?= Html::e($c['rack_destino_nome']) ?></div>
           </td>
-          <td class="col-mono" style="font-size:0.82rem;"><?= htmlspecialchars($c['destino_porta'] ?: '—') ?></td>
-          <td><span class="badge badge-outro" style="text-transform:none;"><?= htmlspecialchars(str_replace('_',' ',$c['tipo_cabo'])) ?></span></td>
+          <td class="col-mono" style="font-size:0.82rem;"><?= Html::e($c['destino_porta'] ?: '—') ?></td>
+          <td><span class="badge badge-outro" style="text-transform:none;"><?= Html::e(str_replace('_',' ',$c['tipo_cabo'])) ?></span></td>
           <td>
-            <span class="cable-color-dot color-<?= htmlspecialchars($c['cor']) ?>"></span>
-            <?= htmlspecialchars(ucfirst($c['cor'])) ?>
+            <span class="cable-color-dot color-<?= Html::e($c['cor']) ?>"></span>
+            <?= Html::e(ucfirst($c['cor'])) ?>
           </td>
-          <td style="color:var(--text-muted);"><?= $c['comprimento_m'] ? $c['comprimento_m'] . ' m' : '—' ?></td>
+          <td style="color:var(--text-muted);"><?= $c['comprimento_m'] ? Html::e($c['comprimento_m']) . ' m' : '—' ?></td>
           <td>
-            <button class="btn btn-danger btn-sm btn-icon" onclick="deleteCable(<?= $c['id'] ?>)" title="Remover">
+            <button class="btn btn-danger btn-sm btn-icon" onclick="deleteCable(<?= (int)$c['id'] ?>)" title="Remover">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
             </button>
           </td>
@@ -158,7 +161,7 @@ $cores      = ['azul','verde','amarelo','vermelho','laranja','cinza','preto','br
             <select class="form-control" name="origem_ativo_id" required>
               <option value="">Selecione…</option>
               <?php foreach ($ativos as $a): ?>
-              <option value="<?= $a['id'] ?>"><?= htmlspecialchars($a['label']) ?></option>
+              <option value="<?= (int)$a['id'] ?>"><?= Html::e($a['label']) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -171,7 +174,7 @@ $cores      = ['azul','verde','amarelo','vermelho','laranja','cinza','preto','br
             <select class="form-control" name="destino_ativo_id" required>
               <option value="">Selecione…</option>
               <?php foreach ($ativos as $a): ?>
-              <option value="<?= $a['id'] ?>"><?= htmlspecialchars($a['label']) ?></option>
+              <option value="<?= (int)$a['id'] ?>"><?= Html::e($a['label']) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -183,7 +186,7 @@ $cores      = ['azul','verde','amarelo','vermelho','laranja','cinza','preto','br
             <label>Tipo de Cabo</label>
             <select class="form-control" name="tipo_cabo">
               <?php foreach ($tipos_cabo as $t): ?>
-              <option value="<?= $t ?>"><?= str_replace('_',' ',$t) ?></option>
+              <option value="<?= Html::e($t) ?>"><?= Html::e(Html::label($t)) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -191,7 +194,7 @@ $cores      = ['azul','verde','amarelo','vermelho','laranja','cinza','preto','br
             <label>Cor</label>
             <select class="form-control" name="cor">
               <?php foreach ($cores as $cor): ?>
-              <option value="<?= $cor ?>"><?= ucfirst($cor) ?></option>
+              <option value="<?= Html::e($cor) ?>"><?= Html::e(ucfirst($cor)) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
